@@ -12,6 +12,8 @@ const http = require("http");
 const { default: axios } = require("axios");
 const HyperDHT = require("hyperdht");
 const webrtcServer = require("./webrtcServer");
+const createTmdbService = require("./tmdb");
+const nextVideoMapping = {};
 const httpPort = 6969;
 let serverIpAddressResponse;
 let lastRequestTime = {};
@@ -215,6 +217,7 @@ setInterval(deleteChunkedFiles, deletionInterval);
 // deleteChunkedFiles();
 
 const ffmpeg = require("fluent-ffmpeg");
+const { ReleaseName } = require("./releaseName");
 let ffmpegBinaryPath = "ffmpeg";
 let ffprobeBinaryPath = "ffprobe";
 if (fs.existsSync(path.join(__dirname, "ffmpeg/bin/ffmpeg.exe"))) {
@@ -255,6 +258,8 @@ let localIpAddress = "no address";
 
 const fileIdPathMap = {};
 const fileSubtitleMap = {};
+const tmdb = createTmdbService({ baseDir: __dirname });
+let videoRootFolder = null;
 
 const nodePath = fs.existsSync(path.join(__dirname, "../node_path.txt"))
     ? fs.readFileSync(path.join(__dirname, "../node_path.txt"), "utf8")
@@ -466,6 +471,27 @@ const exploreFolderForVideos = (folderPath) => {
         }
     }
 };
+
+const prepareNextVideoMapping = () => {
+    const parsedNameToHashMapping = {};
+    Object.keys(fileIdPathMap).forEach(hash => {
+        const releaseName = ReleaseName.parse(path.basename(fileIdPathMap[hash]));
+        if (releaseName.season) {
+            parsedNameToHashMapping[`${releaseName.name} ${releaseName.season}_${releaseName.episode}`] = hash;
+        }
+    });
+    Object.keys(parsedNameToHashMapping).forEach(name => {
+        const actualName = name.substring(0, name.lastIndexOf(" "));
+        const seasonEpisodeDetails = name.split(" ").at(-1).split("_");
+        const season = parseInt(seasonEpisodeDetails[0]);
+        const episode = parseInt(seasonEpisodeDetails[1]);
+        if (parsedNameToHashMapping[`${actualName} ${season}_${episode + 1}`]) {
+            nextVideoMapping[parsedNameToHashMapping[name]] = parsedNameToHashMapping[`${actualName} ${season}_${episode + 1}`];
+        } else if(parsedNameToHashMapping[`${actualName} ${season}_1`]) {
+            nextVideoMapping[parsedNameToHashMapping[name]] = parsedNameToHashMapping[`${actualName} ${season}_1`];
+        }
+    })
+}
 
 // Serve static frontend files
 app.use(express.static(path.join(__dirname, "public")));
@@ -1751,6 +1777,7 @@ app.get("/videos", (req, res) => {
                 ? (requestBaseUrl ? `${requestBaseUrl}/thumbnail/${thumbFilename}` : `/thumbnail/${thumbFilename}`)
                 : undefined,
             subtitle: hasSubtitle,
+            metadata: tmdb.get(key) || undefined,
         });
     }
     response.sort((a, b) =>
@@ -2273,6 +2300,11 @@ app.post("/watch-details", (req, res) => {
         if (fs.existsSync(path.join(__dirname, 'user_watch_data', body.firebaseUid, fileName))) {
             fs.unlinkSync(path.join(__dirname, 'user_watch_data', body.firebaseUid, fileName))
         }
+         if(nextVideoMapping[videoId]) {
+            const nextVideoId = nextVideoMapping[videoId];
+            const nextVideoMetadata = JSON.parse(fs.readFileSync(path.join(__dirname,"streams",nextVideoId,"metadata.json")));
+            fs.writeFileSync(path.join(__dirname, 'user_watch_data', body.firebaseUid, nextVideoId + ".json"), JSON.stringify({ position: 0, duration: 1000 * nextVideoMetadata.duration, audioTrack: 0 }, null, 4));
+        }
         return res.json({ status: 'successful' })
     }
     fs.writeFileSync(path.join(__dirname, 'user_watch_data', body.firebaseUid, fileName), JSON.stringify(data, null, 4))
@@ -2354,11 +2386,13 @@ app.get("/continue-watching/:uid", async (req, res) => {
         if (!videos[videoId]) continue;
         const fileData = JSON.parse(fs.readFileSync(path.join(__dirname, "user_watch_data", uid, file), 'utf-8'));
         const thumbFilename = `${videoId}_${fileData.position}.jpg`;
-        await generateVideoThumbnailForSpecificPosition(videos[videoId].actualPath, path.join(__dirname, "thumbnails", thumbFilename), fileData.position);
+        let coverImageUrl = (requestBaseUrl ? `${requestBaseUrl}/thumbnails/${thumbFilename}` : `/thumbnails/${thumbFilename}`);
+        if(fileData.position > 0) await generateVideoThumbnailForSpecificPosition(videos[videoId].actualPath, path.join(__dirname, "thumbnails", thumbFilename), fileData.position);
+        else coverImageUrl = (requestBaseUrl ? `${requestBaseUrl}/thumbnail/${videoId}.jpg` : `/thumbnails/${videoId}.jpg`)
         dataToSend.push({
             ...videos[videoId],
             ...{
-                coverImage: (requestBaseUrl ? `${requestBaseUrl}/thumbnails/${thumbFilename}` : `/thumbnails/${thumbFilename}`)
+                coverImage: coverImageUrl
             },
             ...fileData
         })
@@ -2465,10 +2499,16 @@ async function start() {
             if (folderPath) {
                 console.log(`🎬 Streaming videos from folder: ${folderPath}`);
                 exploreFolderForVideos(folderPath);
+                prepareNextVideoMapping();
                 console.log(`📂 Found ${Object.keys(fileIdPathMap).length} video files.`);
                 fs.writeFileSync(
                     path.join(__dirname, "videos_index.json"),
                     JSON.stringify(fileIdPathMap, null, 2),
+                );
+                videoRootFolder = folderPath;
+                // Runs in the background; /videos serves metadata as it arrives.
+                tmdb.enrichAll(fileIdPathMap, folderPath).catch((err) =>
+                    console.error("TMDB enrichment failed:", err.message),
                 );
                 await prepareAllM3u8Files();
             }
