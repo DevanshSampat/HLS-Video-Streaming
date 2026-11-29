@@ -12,7 +12,6 @@ const http = require("http");
 const { default: axios } = require("axios");
 const HyperDHT = require("hyperdht");
 const webrtcServer = require("./webrtcServer");
-const createTmdbService = require("./tmdb");
 const nextVideoMapping = {};
 const httpPort = 6969;
 let serverIpAddressResponse;
@@ -258,7 +257,6 @@ let localIpAddress = "no address";
 
 const fileIdPathMap = {};
 const fileSubtitleMap = {};
-const tmdb = createTmdbService({ baseDir: __dirname });
 let videoRootFolder = null;
 
 const nodePath = fs.existsSync(path.join(__dirname, "../node_path.txt"))
@@ -1776,8 +1774,7 @@ app.get("/videos", (req, res) => {
             coverImage: thumbExists
                 ? (requestBaseUrl ? `${requestBaseUrl}/thumbnail/${thumbFilename}` : `/thumbnail/${thumbFilename}`)
                 : undefined,
-            subtitle: hasSubtitle,
-            metadata: tmdb.get(key) || undefined,
+            subtitle: hasSubtitle
         });
     }
     response.sort((a, b) =>
@@ -2506,10 +2503,6 @@ async function start() {
                     JSON.stringify(fileIdPathMap, null, 2),
                 );
                 videoRootFolder = folderPath;
-                // Runs in the background; /videos serves metadata as it arrives.
-                tmdb.enrichAll(fileIdPathMap, folderPath).catch((err) =>
-                    console.error("TMDB enrichment failed:", err.message),
-                );
                 await prepareAllM3u8Files();
             }
             printBanner();
