@@ -23,6 +23,7 @@ let isCameraFeedAvailable = false;
 let recordingsFetchingInterval = 60000;
 let cachedRecordings = [];
 const peerIpRegistry = {};
+const synopsis = {};
 const languageNames = new Intl.DisplayNames(['en'], { type: 'language' });
 
 // -------------------------------------------------------------
@@ -90,7 +91,7 @@ const migrateToNewWatchDataSystem = () => {
             console.log(`Migrating user watch data for: ${userId.split('.')[0]}`);
             const userData = JSON.parse(fs.readFileSync(path.join(__dirname, "user_watch_data", userId), "utf8"));
             Object.keys(userData).forEach(key => {
-                axios.post("http://localhost:9090/watch-details", {
+                axios.post("http://localhost:9000/watch-details", {
                     firebaseUid: userId.split('.')[0],
                     videoId: key,
                     dataToPut: userData[key]
@@ -485,7 +486,7 @@ const prepareNextVideoMapping = () => {
         const episode = parseInt(seasonEpisodeDetails[1]);
         if (parsedNameToHashMapping[`${actualName} ${season}_${episode + 1}`]) {
             nextVideoMapping[parsedNameToHashMapping[name]] = parsedNameToHashMapping[`${actualName} ${season}_${episode + 1}`];
-        } else if(parsedNameToHashMapping[`${actualName} ${season}_1`]) {
+        } else if (parsedNameToHashMapping[`${actualName} ${season}_1`]) {
             nextVideoMapping[parsedNameToHashMapping[name]] = parsedNameToHashMapping[`${actualName} ${season}_1`];
         }
     })
@@ -794,6 +795,10 @@ async function prepareAllM3u8Files() {
         if (!thumbExists) {
             console.log(`🖼️  Generating thumbnail for: ${path.basename(videoPath)}`);
             await generateVideoThumbnail(videoPath, thumbnailPath);
+        }
+
+        if (fs.existsSync(path.join(__dirname, "synopsis", `${id}.txt`))) {
+            synopsis[id] = fs.readFileSync(path.join(__dirname, "synopsis", `${id}.txt`), "utf8");
         }
 
         if (forceStreamSingleQuality) {
@@ -1768,6 +1773,7 @@ app.get("/videos", (req, res) => {
             name: fileName,
             key: key,
             actualPath: filePath,
+            synopsis: synopsis[key],
             path: forceStreamSingleQuality
                 ? key
                 : `streams/${key}/master.m3u8${!req.query.forceMultiQuality && isDirectConnection && streamSingleQualityLocally ? "?maxQuality=2160" : ""}`,
@@ -2297,9 +2303,9 @@ app.post("/watch-details", (req, res) => {
         if (fs.existsSync(path.join(__dirname, 'user_watch_data', body.firebaseUid, fileName))) {
             fs.unlinkSync(path.join(__dirname, 'user_watch_data', body.firebaseUid, fileName))
         }
-         if(nextVideoMapping[videoId]) {
+        if (nextVideoMapping[videoId]) {
             const nextVideoId = nextVideoMapping[videoId];
-            const nextVideoMetadata = JSON.parse(fs.readFileSync(path.join(__dirname,"streams",nextVideoId,"metadata.json")));
+            const nextVideoMetadata = JSON.parse(fs.readFileSync(path.join(__dirname, "streams", nextVideoId, "metadata.json")));
             fs.writeFileSync(path.join(__dirname, 'user_watch_data', body.firebaseUid, nextVideoId + ".json"), JSON.stringify({ position: 0, duration: 1000 * nextVideoMetadata.duration, audioTrack: 0 }, null, 4));
         }
         return res.json({ status: 'successful' })
@@ -2384,7 +2390,7 @@ app.get("/continue-watching/:uid", async (req, res) => {
         const fileData = JSON.parse(fs.readFileSync(path.join(__dirname, "user_watch_data", uid, file), 'utf-8'));
         const thumbFilename = `${videoId}_${fileData.position}.jpg`;
         let coverImageUrl = (requestBaseUrl ? `${requestBaseUrl}/thumbnails/${thumbFilename}` : `/thumbnails/${thumbFilename}`);
-        if(fileData.position > 0) await generateVideoThumbnailForSpecificPosition(videos[videoId].actualPath, path.join(__dirname, "thumbnails", thumbFilename), fileData.position);
+        if (fileData.position > 0) await generateVideoThumbnailForSpecificPosition(videos[videoId].actualPath, path.join(__dirname, "thumbnails", thumbFilename), fileData.position);
         else coverImageUrl = (requestBaseUrl ? `${requestBaseUrl}/thumbnail/${videoId}.jpg` : `/thumbnails/${videoId}.jpg`)
         dataToSend.push({
             ...videos[videoId],
