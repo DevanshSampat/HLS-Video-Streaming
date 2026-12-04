@@ -8,11 +8,15 @@ if (!fs.existsSync(path.join(__dirname, "synopsis"))) {
 }
 
 const getSynopsisForSeries = async (seriesName, season, episode) => {
-    return await llm.askWeb(`${seriesName} season ${season} episode ${episode} short synopsis, do a web search and only return the synopsis, just the synopsis with names of the star cast in it, short and crisp, just one or a few sentences of synopsis in a plain string`)
+    return await llm.askWeb(`${seriesName} season ${season} episode ${episode} short synopsis, do a web search and only return the synopsis, just the synopsis with names of the star cast in it, short and crisp, just one or a few sentences of synopsis in a plain string`, {
+        queries: [`${seriesName} season ${season} episode ${episode} plot`, `${seriesName} S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")} cast`]
+    })
 }
 
 const getSynopsisForMovie = async (movie, releaseYear) => {
-    return await llm.askWeb(`Fetch the details of ${movie} from the web, this movie was released in ${releaseYear}, do a web search and only return the synopsis with the names of the star cast, just the synopsis, short and crisp, just one or a few sentences of synopsis in a plain string`)
+    return await llm.askWeb(`${movie} (${releaseYear}) short synopsis, do a web search and only return the synopsis with the names of the star cast, just the synopsis, short and crisp, just one or a few sentences of synopsis in a plain string`, {
+        queries: [`${movie} ${releaseYear} plot cast`, `${movie} ${releaseYear}`]
+    })
 }
 
 const prepareSynopsisForLibrary = async () => {

@@ -12,14 +12,17 @@ const MODEL = "devansh-sampat-personal";
 // answers. llama-server on its own (the `llm` client above) has no web access.
 const webChat = axios.create({ baseURL: "http://127.0.0.1:1236", timeout: 600_000 });
 
-export async function askWeb(prompt, { web = "always", think = false } = {}) {
+// queries: search queries to run as-is. Without them the model writes its own from the prompt, and the server drops
+// any year before the current one from them.
+export async function askWeb(prompt, { web = "always", think = false, queries } = {}) {
   // the reply is a server-sent event stream; the request ends when the answer is complete
-  const { data } = await webChat.post("/api/chat", { message: prompt, web, think }, { responseType: "text" });
+  const { data } = await webChat.post("/api/chat", { message: prompt, web, think, queries }, { responseType: "text" });
   let answer = "";
   for (const line of data.split("\n")) {
     if (!line.startsWith("data: ")) continue;
     const ev = JSON.parse(line.slice(6));
     if (ev.type === "token") answer += ev.text;
+    else if (ev.type === "search") console.log(`  searched: ${ev.query}`);
     else if (ev.type === "error") throw new Error(ev.text);
   }
   return answer.replace(/\s*\[\d+\](?:\s*\[\d+\])*/g, "").trim(); // drop [1]-style citations
