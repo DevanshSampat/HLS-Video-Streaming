@@ -29,11 +29,13 @@ const prepareSynopsisForLibrary = async () => {
             console.log(`${releaseName.name}: S${releaseName.season}E${releaseName.episode}`);
             const synopsis = await getSynopsisForSeries(releaseName.name, releaseName.season, releaseName.episode);
             fs.writeFileSync(path.join(__dirname, "synopsis", `${key}.txt`), synopsis);
+            axios.post(`http://localhost:9000/synopsis/${key}`, { synopsis }).catch(() => { });
         } else if (releaseName.year) {
             axios.post("http://localhost:9090", { message: `Preparing synopsis for ${releaseName.name} (${releaseName.year})` }).catch(() => { });
             console.log(releaseName.name);
             const synopsis = await getSynopsisForMovie(releaseName.name, releaseName.year);
             fs.writeFileSync(path.join(__dirname, "synopsis", `${key}.txt`), synopsis);
+            axios.post(`http://localhost:9000/synopsis/${key}`, { synopsis }).catch(() => { });
         }
     }
 

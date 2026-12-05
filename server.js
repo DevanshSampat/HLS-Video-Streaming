@@ -2249,6 +2249,11 @@ app.post("/profile-image", (req, res) => {
     }
 });
 
+app.post("/synopsis/:id", (req, res) => {
+    synopsis[req.params.id] = req.body.synopsis;
+    res.json({ success: true });
+})
+
 app.post("/watch-details", (req, res) => {
     const { body } = req;
     if (!body.firebaseUid) {
