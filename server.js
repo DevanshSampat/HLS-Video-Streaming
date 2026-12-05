@@ -486,7 +486,7 @@ const prepareNextVideoMapping = () => {
         const episode = parseInt(seasonEpisodeDetails[1]);
         if (parsedNameToHashMapping[`${actualName} ${season}_${episode + 1}`]) {
             nextVideoMapping[parsedNameToHashMapping[name]] = parsedNameToHashMapping[`${actualName} ${season}_${episode + 1}`];
-        } else if (parsedNameToHashMapping[`${actualName} ${season}_1`]) {
+        } else if (parsedNameToHashMapping[`${actualName} ${season + 1}_1`]) {
             nextVideoMapping[parsedNameToHashMapping[name]] = parsedNameToHashMapping[`${actualName} ${season}_1`];
         }
     })
