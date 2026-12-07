@@ -22,7 +22,10 @@ export async function askWeb(prompt, { web = "always", think = false, queries } 
     if (!line.startsWith("data: ")) continue;
     const ev = JSON.parse(line.slice(6));
     if (ev.type === "token") answer += ev.text;
-    else if (ev.type === "search") console.log(`  searched: ${ev.query}`);
+    // the server took back the end of the text (an answer that didn't match its sources is rewritten, a garbled or
+    // interrupted step is redone): drop it here too, or the old and new text end up joined
+    else if (ev.type === "retract") answer = answer.slice(0, Math.max(0, answer.length - (Number(ev.n) || 0)));
+    else if (ev.type === "search") console.log(`  searched: ${ev.query}${ev.engine ? ` (${ev.engine})` : ""}`);
     else if (ev.type === "error") throw new Error(ev.text);
   }
   return answer.replace(/\s*\[\d+\](?:\s*\[\d+\])*/g, "").trim(); // drop [1]-style citations
