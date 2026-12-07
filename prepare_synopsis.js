@@ -17,12 +17,24 @@ const cleanSynopsis = async (raw, title) => {
         `Rewrite this into a short synopsis of 1-3 sentences for a streaming app.\n` +
         `Rules:\n` +
         `- Start directly with the story. Do not mention the title "${title}", the season, episode number, year, or words like "in this episode".\n` +
-        `- Keep the actors' names if given: put them in brackets after their character, e.g. "Titu (Bhuvan Bam)". If an actor has no character in the text, leave them out.\n` +
-        `- Do not add facts that are not in the text. No quotes, markdown or preamble: reply with the synopsis only.\n\n` +
+        `- Keep the actors' names only if the text says which character they play: put them in brackets after that character, e.g. "<Character> (<Actor>)". Never guess an actor for a character, and never use the same actor for two characters.\n` +
+        `- Do not add facts or names that are not in the text. No quotes, markdown or preamble: reply with the synopsis only.\n\n` +
         `Text:\n${raw}`,
         { web: "off" }
     )).trim().replace(/^["'“]+|["'”]+$/g, "").trim();
-    return text || raw;
+    return dropUnknownActors(text, raw) || raw;
+}
+
+// Remove "(Actor)" brackets whose name isn't in the source answer, or that repeat an actor already credited
+const dropUnknownActors = (text, raw) => {
+    const source = raw.toLowerCase();
+    const seen = new Set();
+    return text.replace(/\s*\(([^()]+)\)/g, (match, name) => {
+        const key = name.trim().toLowerCase();
+        if (!source.includes(key) || seen.has(key)) return "";
+        seen.add(key);
+        return match;
+    });
 }
 
 const getSynopsis = async (prompt, title) => {
