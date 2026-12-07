@@ -7,17 +7,39 @@ if (!fs.existsSync(path.join(__dirname, "synopsis"))) {
     fs.mkdirSync(path.join(__dirname, "synopsis"))
 }
 
-const getSynopsisForSeries = async (seriesName, season, episode) => {
-    return await llm.askWeb(`${seriesName} season ${season} episode ${episode} short synopsis, do a web search and only return the synopsis, just the synopsis with names of the star cast in it, short and crisp, just one or a few sentences of synopsis in a plain string`, {
-        queries: [`${seriesName} season ${season} episode ${episode} plot`, `${seriesName} S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")} cast`]
-    })
+// Answers that admit the plot wasn't found: not saved, so the next run tries again
+const NOT_FOUND = /\b(no (specific |short |detailed )?(synopsis|plot|summary)|not (yet )?(available|published|found)|(could not|couldn't|unable to) find|do(es)? not (contain|include|mention|provide)|search results (only|don't|do not))\b/i;
+
+// The web answer often opens with "In Season 2 Episode 3 of X, ..." or names the cast in a trailing "The episode
+// stars ..." sentence. Rewrite it (same chat server, web off) into a plain synopsis that works the cast into the plot.
+const cleanSynopsis = async (raw, title) => {
+    const text = (await llm.askWeb(
+        `Rewrite this into a short synopsis of 1-3 sentences for a streaming app.\n` +
+        `Rules:\n` +
+        `- Start directly with the story. Do not mention the title "${title}", the season, episode number, year, or words like "in this episode".\n` +
+        `- Keep the actors' names if given: put them in brackets after their character, e.g. "Titu (Bhuvan Bam)". If an actor has no character in the text, leave them out.\n` +
+        `- Do not add facts that are not in the text. No quotes, markdown or preamble: reply with the synopsis only.\n\n` +
+        `Text:\n${raw}`,
+        { web: "off" }
+    )).trim().replace(/^["'“]+|["'”]+$/g, "").trim();
+    return text || raw;
 }
 
-const getSynopsisForMovie = async (movie, releaseYear) => {
-    return await llm.askWeb(`${movie} (${releaseYear}) short synopsis, do a web search and only return the synopsis with the names of the star cast, just the synopsis, short and crisp, just one or a few sentences of synopsis in a plain string`, {
-        queries: [`${movie} ${releaseYear} plot cast`, `${movie} ${releaseYear}`]
-    })
+const getSynopsis = async (prompt, title) => {
+    // same request the web UI makes: no fixed queries, the server plans its own searches
+    const raw = await llm.askWeb(prompt);
+    if (!raw || NOT_FOUND.test(raw)) {
+        console.log(`  no synopsis found: ${raw}`);
+        return null;
+    }
+    return await cleanSynopsis(raw, title);
 }
+
+const getSynopsisForSeries = (seriesName, season, episode) =>
+    getSynopsis(`What happens in ${seriesName} season ${season} episode ${episode}? Give a short synopsis and the main cast.`, seriesName);
+
+const getSynopsisForMovie = (movie, releaseYear) =>
+    getSynopsis(`What is the plot of the ${releaseYear} film ${movie}? Give a short synopsis and the main cast.`, movie);
 
 const prepareSynopsisForLibrary = async () => {
     const videosIndex = JSON.parse(fs.readFileSync(path.join(__dirname, "videos_index.json")));
@@ -28,12 +50,14 @@ const prepareSynopsisForLibrary = async () => {
             axios.post("http://localhost:9090", { message: `Preparing synopsis for ${releaseName.name} season ${releaseName.season} episode ${releaseName.episode}` }).catch(() => { });
             console.log(`${releaseName.name}: S${releaseName.season}E${releaseName.episode}`);
             const synopsis = await getSynopsisForSeries(releaseName.name, releaseName.season, releaseName.episode);
+            if (!synopsis) continue;
             fs.writeFileSync(path.join(__dirname, "synopsis", `${key}.txt`), synopsis);
             axios.post(`http://localhost:9000/synopsis/${key}`, { synopsis }).catch(() => { });
         } else if (releaseName.year) {
             axios.post("http://localhost:9090", { message: `Preparing synopsis for ${releaseName.name} (${releaseName.year})` }).catch(() => { });
             console.log(releaseName.name);
             const synopsis = await getSynopsisForMovie(releaseName.name, releaseName.year);
+            if (!synopsis) continue;
             fs.writeFileSync(path.join(__dirname, "synopsis", `${key}.txt`), synopsis);
             axios.post(`http://localhost:9000/synopsis/${key}`, { synopsis }).catch(() => { });
         }
