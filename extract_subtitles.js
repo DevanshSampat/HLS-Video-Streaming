@@ -60,7 +60,9 @@ async function processVideo(videoPath, index) {
     return new Promise((resolve, reject) => {
         const videoName = path.basename(videoPath, path.extname(videoPath));
         console.log(`🎬 [${index + 1}/${videoFiles.length}] Analyzing: ${path.basename(videoPath)}`);
-        if (fs.existsSync(path.join(__dirname, 'subtitles', `${id}.srt`))) {
+        const cachedSubtitle = path.join(__dirname, 'subtitles', `${id}.srt`);
+        // Ignore empty files left behind by a failed extraction
+        if (fs.existsSync(cachedSubtitle) && fs.statSync(cachedSubtitle).size > 0) {
             console.log(`   ℹ️  Subtitles already extracted\n`);
             return resolve();
         }
@@ -109,6 +111,10 @@ async function processVideo(videoPath, index) {
                     else if (codec === 'webvtt') ext = 'vtt';
                     else if (codec === 'subrip') ext = 'srt';
 
+                    // Only these can be copied as-is. Others, such as mov_text in MP4 files,
+                    // must be converted to SRT or ffmpeg fails and leaves a 0-byte file.
+                    const outputCodec = ['subrip', 'ass', 'webvtt'].includes(codec) ? 'copy' : 'srt';
+
                     const outputFileName = `${videoName}_${lang}_${title.replace(/[^a-zA-Z0-9]/g, '_')}_stream${sub.index}.${ext}`;
                     const outputPath = path.join(subtitlesDir, outputFileName);
 
@@ -117,7 +123,7 @@ async function processVideo(videoPath, index) {
                     ffmpeg(videoPath)
                         .outputOptions([
                             '-map', `0:${sub.index}`,
-                            '-c', 'copy'
+                            '-c', outputCodec
                         ])
                         .output(outputPath)
                         .on('error', (err) => {
@@ -156,7 +162,9 @@ async function processVideo(videoPath, index) {
             console.log('');
 
             // NOW read and sort the extracted files (after extraction is done)
-            const files = fs.readdirSync(subtitlesDir);
+            // Skip empty files from failed extractions so they never get saved
+            const files = fs.readdirSync(subtitlesDir)
+                .filter(f => fs.statSync(path.join(subtitlesDir, f)).size > 0);
 
             if (files.length > 0) {
                 files.sort((a, b) => {
